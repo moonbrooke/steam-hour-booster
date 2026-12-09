@@ -6,13 +6,12 @@
  */
 export const renderDashboard = (
 	pollIntervalMs: number,
-	title = "Steam Hour Booster",
 ): string => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title>
+<title>Steam Hour Booster</title>
 <style>
 	:root {
 		color-scheme: light dark;
@@ -50,7 +49,7 @@ export const renderDashboard = (
 <body>
 <main>
 	<header>
-		<h1>${title}</h1>
+		<h1>Steam Hour Booster</h1>
 		<span class="meta" id="totals"></span>
 	</header>
 	<div class="meta" id="updated">Loading&hellip;</div>
@@ -59,23 +58,23 @@ export const renderDashboard = (
 </main>
 <script>
 const el = (id) => document.getElementById(id);
-const clock = (seconds) => {
-	if (seconds === null || seconds === undefined) return "\\u2014";
-	const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
-	return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
-};
+// Session uptime comes pre-formatted from the API (uptimeClock); only the
+// aggregate total still needs client-side day-aware formatting.
 const human = (ms) => {
 	const total = Math.floor(ms / 1000);
 	const d = Math.floor(total / 86400), h = Math.floor((total % 86400) / 3600), m = Math.floor((total % 3600) / 60);
 	return (d ? d + "d " : "") + (h || d ? h + "h " : "") + m + "m";
 };
+const escapeDiv = document.createElement("div");
 const text = (value) => {
-	const div = document.createElement("div");
-	div.textContent = value ?? "";
-	return div.innerHTML;
+	escapeDiv.textContent = value ?? "";
+	return escapeDiv.innerHTML;
 };
 
+let loading = false;
 async function load() {
+	if (loading) return;
+	loading = true;
 	try {
 		const response = await fetch("/api/status", { cache: "no-store" });
 		if (!response.ok) throw new Error("HTTP " + response.status);
@@ -100,7 +99,7 @@ async function load() {
 			return "<tr>" +
 				"<td><strong>" + text(b.username) + "</strong>" + (b.online ? " <span class=\\"tag\\">online</span>" : "") + note + "</td>" +
 				'<td><span class="status ' + text(b.status) + '">' + text(b.status) + "</span></td>" +
-				'<td class="num">' + clock(b.uptimeSeconds) + "</td>" +
+				'<td class="num">' + text(b.uptimeClock ?? "\\u2014") + "</td>" +
 				'<td class="num">' + human(b.totalPlayedMs || 0) + "</td>" +
 				'<td class="num">' + (b.games || []).length + "</td>" +
 				'<td class="games">' + (games || '<span class="meta">\\u2014</span>') + "</td>" +
@@ -115,6 +114,8 @@ async function load() {
 	} catch (error) {
 		el("error").style.display = "block";
 		el("error").textContent = "Could not load status: " + error.message;
+	} finally {
+		loading = false;
 	}
 }
 

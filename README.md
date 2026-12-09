@@ -96,7 +96,16 @@ cp .env.template .env
 | `CONFIG_PATH` | Path to the config file | `./config.json` |
 | `STEAM_DATA_DIRECTORY` | Path to the directory where Steam will store it's data | `./steam-data` |
 | `TOKEN_STORAGE_DIRECTORY` | Path to the directory where Steam refresh tokens will be stored, used for remembering sessions | `./tokens` |
+| `MONITOR_ENABLED`       | Enable the monitor API | `true` |
 | `MONITOR_PORT`          | Port for the monitor API endpoint | `5000` |
+| `MONITOR_HOST`          | Host the monitor API binds to | `127.0.0.1` |
+| `MONITOR_TOKEN`         | When set, all monitor endpoints except `/healthz` require this token (`Authorization: Bearer …` or `?token=…`) | _(none)_ |
+| `MONITOR_POLL_INTERVAL` | Dashboard refresh interval in milliseconds (minimum `1000`) | `5000` |
+| `LOG_LEVEL`             | Minimum log level: `debug` \| `info` \| `warn` \| `error` | `info` |
+| `NO_COLOR`              | Any non-empty value disables colored output | _(unset)_ |
+| `STEAM_DEBUG`           | `1`/`true` enables the full Steam protocol trace | _(unset)_ |
+| `PLAY_KEEPALIVE`        | Minutes between re-asserting the playing state (`0` disables) | `15` |
+| `UPTIME_LOG_INTERVAL`   | Minutes between uptime log lines when not attached to a terminal | `5` |
 
 
 ## Monitor API

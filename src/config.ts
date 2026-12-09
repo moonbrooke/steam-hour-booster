@@ -4,6 +4,14 @@ import { convertRelativePath } from "./path";
 /** Steam allows at most 32 concurrent "in game" sessions per account. */
 export const MAX_GAMES_PER_ACCOUNT = 32;
 
+export const DEFAULT_CONFIG_PATH = "./config.json";
+
+/** Formats a {@link ConfigError} as log lines so callers don't duplicate it. */
+export const formatConfigError = (error: ConfigError): string[] => [
+	error.message,
+	...error.issues.map((issue) => `  - ${issue}`),
+];
+
 export const configSchema = z.array(
 	z
 		.object({
@@ -15,7 +23,7 @@ export const configSchema = z.array(
 					"Username may only contain letters, digits and _ . @ -",
 				)
 				.refine(
-					(name) => !/^\.+$/.test(name) && !name.startsWith("."),
+					(name) => !name.startsWith("."),
 					"Username must not start with a dot.",
 				),
 			password: z.string().min(1, "Password must not be empty."),
@@ -82,7 +90,7 @@ export const loadConfig = async (path: string): Promise<Config> => {
 		);
 	}
 
-	const result = await configSchema.safeParseAsync(json);
+	const result = configSchema.safeParse(json);
 
 	if (!result.success) {
 		throw new ConfigError(

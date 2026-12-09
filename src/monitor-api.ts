@@ -54,9 +54,11 @@ export const resolveMonitorOptions = (
 		// should not be exposed to the network unless explicitly asked for.
 		hostname: env["MONITOR_HOST"] ?? "127.0.0.1",
 		token: token === undefined || token === "" ? null : token,
-		pollIntervalMs: readInt(
-			env["MONITOR_POLL_INTERVAL"],
-			DEFAULT_POLL_INTERVAL_MS,
+		// Clamped so a configured `0` cannot turn the dashboard into a
+		// busy-loop hammering /api/status.
+		pollIntervalMs: Math.max(
+			readInt(env["MONITOR_POLL_INTERVAL"], DEFAULT_POLL_INTERVAL_MS),
+			1000,
 		),
 	};
 };
@@ -177,11 +179,7 @@ export const startMonitorApi = (
 };
 
 /** Accepts `Authorization: Bearer <token>` or `?token=<token>`. */
-export const isAuthorized = (
-	request: Request,
-	url: URL,
-	token: string,
-): boolean => {
+const isAuthorized = (request: Request, url: URL, token: string): boolean => {
 	const header = request.headers.get("authorization");
 
 	if (header !== null) {

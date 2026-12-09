@@ -1,4 +1,4 @@
-export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
+const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
@@ -11,7 +11,7 @@ const LEVEL_WEIGHT: Record<LogLevel, number> = {
 
 const FALLBACK_LEVEL: LogLevel = "info";
 
-export const resolveLogLevel = (value: string | undefined): LogLevel => {
+const resolveLogLevel = (value: string | undefined): LogLevel => {
 	const normalized = value?.trim().toLowerCase();
 
 	if (
@@ -30,7 +30,7 @@ export const resolveLogLevel = (value: string | undefined): LogLevel => {
 	return FALLBACK_LEVEL;
 };
 
-export const detectColorSupport = (): boolean => {
+const detectColorSupport = (): boolean => {
 	if (Bun.env["NO_COLOR"] !== undefined && Bun.env["NO_COLOR"] !== "") {
 		return false;
 	}
@@ -61,20 +61,15 @@ const CODES: Record<AnsiColor, number> = {
 	bold: 1,
 };
 
-const ESC = String.fromCharCode(27);
-
-const stripAnsiPattern = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
+const ESC = "\u001b";
 
 const CLEAR_LINE = `\r${ESC}[K`;
 
-export const stripAnsi = (text: string): string =>
-	text.replace(stripAnsiPattern, "");
-
-export const applyColor = (
-	color: AnsiColor,
-	text: string,
-	enabled: boolean,
-): string => (enabled ? `${ESC}[${CODES[color]}m${text}${ESC}[0m` : text);
+// Defaults are resolved once per process: constructing a Logger per bot must
+// not re-read the environment (or re-print an unknown-level warning) per bot.
+const DEFAULT_LEVEL = resolveLogLevel(Bun.env["LOG_LEVEL"]);
+const DEFAULT_COLOR = detectColorSupport();
+const DEFAULT_INTERACTIVE = Boolean(process.stdout.isTTY);
 
 export interface LoggerOptions {
 	scope?: string;
@@ -92,10 +87,9 @@ export class Logger {
 
 	constructor(options: LoggerOptions = {}) {
 		this.#scope = options.scope;
-		this.#color = options.color ?? detectColorSupport();
-		this.#interactive = options.interactive ?? Boolean(process.stdout.isTTY);
-		this.#weight =
-			LEVEL_WEIGHT[options.level ?? resolveLogLevel(Bun.env["LOG_LEVEL"])];
+		this.#color = options.color ?? DEFAULT_COLOR;
+		this.#interactive = options.interactive ?? DEFAULT_INTERACTIVE;
+		this.#weight = LEVEL_WEIGHT[options.level ?? DEFAULT_LEVEL];
 	}
 
 	get interactive(): boolean {
@@ -103,16 +97,7 @@ export class Logger {
 	}
 
 	color(text: string, color: AnsiColor): string {
-		return applyColor(color, text, this.#color);
-	}
-
-	child(scope: string): Logger {
-		return new Logger({
-			scope,
-			color: this.#color,
-			interactive: this.#interactive,
-			level: levelForWeight(this.#weight),
-		});
+		return this.#color ? `${ESC}[${CODES[color]}m${text}${ESC}[0m` : text;
 	}
 
 	debug(message: string, error?: unknown): void {
@@ -178,8 +163,3 @@ export class Logger {
 		stream.write(`${line}\n`);
 	}
 }
-
-const levelForWeight = (weight: number): LogLevel => {
-	const match = LOG_LEVELS.find((level) => LEVEL_WEIGHT[level] === weight);
-	return match ?? FALLBACK_LEVEL;
-};

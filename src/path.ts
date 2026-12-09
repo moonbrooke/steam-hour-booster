@@ -1,18 +1,10 @@
-import { isAbsolute, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 
 const appRoot = resolve(import.meta.dir, "..");
 
-export const convertRelativePath = (path: string): string => {
-	if (isAbsolute(path)) {
-		return path;
-	}
-
-	if (!appRoot) {
-		throw new Error("Can not find root directory of the app.");
-	}
-
-	return resolve(join(appRoot, path));
-};
+// `resolve` already returns absolute paths unchanged, so this is a one-liner.
+export const convertRelativePath = (path: string): string =>
+	resolve(appRoot, path);
 
 export const safePathSegment = (value: string): string => {
 	const cleaned = value.replace(/[^a-zA-Z0-9_.@-]/g, "_");

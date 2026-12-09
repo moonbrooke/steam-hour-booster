@@ -4,9 +4,15 @@
  * Useful in CI or as a pre-flight check before restarting a long running
  * deployment: `bun run validate`.
  */
-import { ConfigError, loadConfig } from "../config";
+import {
+	ConfigError,
+	DEFAULT_CONFIG_PATH,
+	formatConfigError,
+	loadConfig,
+} from "../config";
 
-const configPath = process.argv[2] ?? Bun.env["CONFIG_PATH"] ?? "./config.json";
+const configPath =
+	process.argv[2] ?? Bun.env["CONFIG_PATH"] ?? DEFAULT_CONFIG_PATH;
 
 try {
 	const config = await loadConfig(configPath);
@@ -25,10 +31,8 @@ try {
 	}
 } catch (error) {
 	if (error instanceof ConfigError) {
-		console.error(error.message);
-
-		for (const issue of error.issues) {
-			console.error(`  - ${issue}`);
+		for (const line of formatConfigError(error)) {
+			console.error(line);
 		}
 	} else {
 		console.error("Config could not be read.", error);

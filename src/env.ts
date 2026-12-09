@@ -24,7 +24,13 @@ export const readPositiveInt = (
 	fallback: number,
 ): number => {
 	const parsed = readInt(value, fallback);
-	return parsed > 0 ? parsed : fallback;
+
+	if (parsed === 0) {
+		console.error(`Expected a positive integer, got "0". Using ${fallback}.`);
+		return fallback;
+	}
+
+	return parsed;
 };
 
 /** Interprets common truthy spellings, so `0`/`false`/`no` all mean "off". */

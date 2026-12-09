@@ -1,5 +1,10 @@
 import { Bot } from "./bot";
-import { ConfigError, loadConfig } from "./config";
+import {
+	ConfigError,
+	DEFAULT_CONFIG_PATH,
+	formatConfigError,
+	loadConfig,
+} from "./config";
 import { readBool, readInt } from "./env";
 import { Logger } from "./logger";
 import { resolveMonitorOptions, startMonitorApi } from "./monitor-api";
@@ -10,24 +15,33 @@ import { DefaultTokenStorage } from "./token-storage";
 const log = new Logger();
 
 const DEFAULTS = {
-	configPath: "./config.json",
 	tokenStorageDir: "./tokens",
 	steamDataDirectory: "./steam-data",
 	keepAliveMinutes: 15,
 	uptimeLogMinutes: 5,
 } as const;
 
-const configPath = Bun.env["CONFIG_PATH"] ?? DEFAULTS.configPath;
+const configPath = Bun.env["CONFIG_PATH"] ?? DEFAULT_CONFIG_PATH;
 const tokenStorageDir =
 	Bun.env["TOKEN_STORAGE_DIRECTORY"] ?? DEFAULTS.tokenStorageDir;
 const steamDataDirectory =
 	Bun.env["STEAM_DATA_DIRECTORY"] ?? DEFAULTS.steamDataDirectory;
 const monitorEnabled = readBool(Bun.env["MONITOR_ENABLED"], true);
 
+// Read once here instead of re-reading the environment for every bot.
 const minutesToMs = (
 	value: string | undefined,
 	fallbackMinutes: number,
 ): number => readInt(value, fallbackMinutes) * 60_000;
+
+const keepAliveMs = minutesToMs(
+	Bun.env["PLAY_KEEPALIVE"],
+	DEFAULTS.keepAliveMinutes,
+);
+const uptimeLogIntervalMs = minutesToMs(
+	Bun.env["UPTIME_LOG_INTERVAL"],
+	DEFAULTS.uptimeLogMinutes,
+);
 
 const main = async (): Promise<void> => {
 	log.info("✅ Starting Steam Hour Booster");
@@ -53,6 +67,8 @@ const main = async (): Promise<void> => {
 		startMonitorApi(bots, resolveMonitorOptions());
 	}
 
+	// Sequential on purpose: Steam Guard prompts are interactive and blocking,
+	// so parallel logins would interleave prompts unpredictably.
 	for (const entry of config) {
 		const bot = new Bot({
 			username: entry.username,
@@ -62,14 +78,8 @@ const main = async (): Promise<void> => {
 			tokenStorage,
 			online: entry.online,
 			stats,
-			keepAliveMs: minutesToMs(
-				Bun.env["PLAY_KEEPALIVE"],
-				DEFAULTS.keepAliveMinutes,
-			),
-			uptimeLogIntervalMs: minutesToMs(
-				Bun.env["UPTIME_LOG_INTERVAL"],
-				DEFAULTS.uptimeLogMinutes,
-			),
+			keepAliveMs,
+			uptimeLogIntervalMs,
 		});
 
 		bots.push(bot);
@@ -79,7 +89,7 @@ const main = async (): Promise<void> => {
 		} catch (error) {
 			const reason =
 				error instanceof Error
-					? (error.message.split("\n")[0] ?? error.name)
+					? error.message.split("\n")[0] || error.name
 					: String(error);
 
 			log.error(`[${entry.username}] Login failed: ${reason}`);
@@ -95,10 +105,8 @@ try {
 	await main();
 } catch (error) {
 	if (error instanceof ConfigError) {
-		log.error(error.message);
-
-		for (const issue of error.issues) {
-			log.error(`  - ${issue}`);
+		for (const line of formatConfigError(error)) {
+			log.error(line);
 		}
 	} else {
 		log.error("Fatal error:", error);

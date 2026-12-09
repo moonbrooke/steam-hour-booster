@@ -17,7 +17,7 @@ const EMPTY: AccountStats = {
 	lastPlayedAt: null,
 };
 
-export const emptyStats = (): AccountStats => ({ ...EMPTY });
+const emptyStats = (): AccountStats => ({ ...EMPTY });
 
 export class StatsStorage {
 	readonly #path: string;
@@ -50,7 +50,8 @@ export class StatsStorage {
 
 			if (parsed.success) {
 				for (const [username, stats] of Object.entries(parsed.data)) {
-					this.#data.set(username.toLowerCase(), { ...EMPTY, ...stats });
+					// Zod defaults already fill every field; no merge needed.
+					this.#data.set(username.toLowerCase(), stats);
 				}
 			}
 		} catch {
@@ -75,6 +76,10 @@ export class StatsStorage {
 		this.#scheduleWrite();
 	}
 
+	#enqueueWrite(): void {
+		this.#pending = this.#pending.then(() => this.#write());
+	}
+
 	#scheduleWrite(): void {
 		if (this.#writeTimer !== null) {
 			clearTimeout(this.#writeTimer);
@@ -82,7 +87,7 @@ export class StatsStorage {
 
 		this.#writeTimer = setTimeout(() => {
 			this.#writeTimer = null;
-			this.#pending = this.#pending.then(() => this.#write());
+			this.#enqueueWrite();
 		}, this.#writeDelayMs);
 
 		// Never hold the process open just to persist statistics.
@@ -94,20 +99,15 @@ export class StatsStorage {
 		if (this.#writeTimer !== null) {
 			clearTimeout(this.#writeTimer);
 			this.#writeTimer = null;
-			this.#pending = this.#pending.then(() => this.#write());
+			this.#enqueueWrite();
 		}
 
 		await this.#pending;
 	}
 
 	async #write(): Promise<void> {
-		const payload: Record<string, AccountStats> = {};
-
-		for (const [username, stats] of this.#data) {
-			payload[username] = stats;
-		}
-
 		try {
+			const payload = Object.fromEntries(this.#data);
 			await Bun.write(this.#path, `${JSON.stringify(payload, null, 2)}\n`, {
 				mode: 0o600,
 			});
