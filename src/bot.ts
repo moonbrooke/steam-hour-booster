@@ -1,8 +1,9 @@
 import pRetry, { AbortError } from "p-retry";
 import Steam, { EConnectionProtocol } from "steam-user";
 import { formatClock, formatDuration } from "./duration";
+import { readBool } from "./env";
 import { Logger } from "./logger";
-import { convertRelativePath } from "./path";
+import { accountDataDirectory } from "./path";
 import type { StatsStorage } from "./stats-storage";
 import type { TokenStorage } from "./token-storage";
 
@@ -16,7 +17,7 @@ export interface GameInfo {
 }
 
 // Renders the configured games for display.
-export const formatGameList = (games: GameInfo[], ids: number[]): string =>
+const formatGameList = (games: GameInfo[], ids: number[]): string =>
 	(games.length > 0 ? games.map((game) => game.name) : ids).join(", ");
 
 export type BotStatus = "Offline" | "Idle" | "Playing" | "Blocked" | "Error";
@@ -46,6 +47,9 @@ const RECONNECT_MIN_TIMEOUT = 10 * 1000;
 const RECONNECT_MAX_TIMEOUT = 60 * 1000;
 
 const LIVE_TICK = 1000;
+
+// Resolved once here, not re-read from the environment for every bot.
+const STEAM_DEBUG = readBool(Bun.env["STEAM_DEBUG"], false);
 
 const FATAL_ERESULTS: ReadonlySet<Steam.EResult> = new Set([
 	Steam.EResult.InvalidPassword,
@@ -116,8 +120,9 @@ export class Bot {
 			autoRelogin: false,
 			// Every client instance keeps connection state on disk, so accounts
 			// must not share a data directory.
-			dataDirectory: convertRelativePath(
-				`${options.dataDirectory}/${this.#username}`,
+			dataDirectory: accountDataDirectory(
+				options.dataDirectory,
+				this.#username,
 			),
 			protocol: EConnectionProtocol.WebSocket,
 		});
@@ -132,6 +137,7 @@ export class Bot {
 				: Math.floor((Date.now() - this.#sessionStartedAt) / 1000);
 
 		const stats = this.#stats?.get(this.#username);
+		const totalPlayedMs = stats?.totalPlayedMs ?? 0;
 
 		return {
 			username: this.#username,
@@ -143,8 +149,8 @@ export class Bot {
 			uptimeClock:
 				uptimeSeconds === null ? null : formatClock(uptimeSeconds * 1000),
 			uptimeSeconds,
-			totalPlayedMs: stats?.totalPlayedMs ?? 0,
-			totalPlayed: formatDuration(stats?.totalPlayedMs ?? 0),
+			totalPlayedMs,
+			totalPlayed: formatDuration(totalPlayedMs),
 			sessions: stats?.sessions ?? 0,
 			blocked: this.#blocked,
 			online: this.#online,
@@ -213,10 +219,7 @@ export class Bot {
 				});
 		});
 
-		if (
-			Bun.env["STEAM_DEBUG"] === "1" ||
-			Bun.env["STEAM_DEBUG"]?.toLowerCase() === "true"
-		) {
+		if (STEAM_DEBUG) {
 			this.#steam.on("debug", (message) => {
 				this.#log.setLiveLine(null);
 				this.#log.debug(message);
@@ -317,25 +320,15 @@ export class Bot {
 		this.#abort.abort(new AbortError(reason));
 	}
 
-	async stopAndExit(code: number): Promise<never> {
-		this.shutdown("Shutting down");
-		this.#log.info("Shutting down...");
-		await this.logout();
-		process.exit(code);
-	}
-
 	async #createLoginDetails(): Promise<LoginDetails> {
-		const details = {
-			renewRefreshTokens: true,
-		};
+		// Spread so TS does not excess-property-check `renewRefreshTokens`
+		// against every member of the logOn details union.
+		const details = { renewRefreshTokens: true };
 
 		const token = await this.#tokenStorage?.getToken(this.#username);
 
 		if (token) {
-			return {
-				refreshToken: token,
-				...details,
-			};
+			return { refreshToken: token, ...details };
 		}
 
 		return {
@@ -349,14 +342,7 @@ export class Bot {
 		callback: (code: string) => void,
 		lastCodeWrong: boolean,
 	): void {
-		const attemptsLeft: number = lastCodeWrong ? 2 : 3;
-
-		if (attemptsLeft === 0) {
-			console.error(
-				`[${this.#username}] Too many invalid Steam Guard codes, exiting.`,
-			);
-			process.exit(1);
-		}
+		const attemptsLeft = lastCodeWrong ? 2 : 3;
 
 		const promptText = lastCodeWrong
 			? `Steam Guard code (${attemptsLeft} attempts left):`
@@ -489,6 +475,10 @@ export class Bot {
 		this.#steam.gamesPlayed(this.#games);
 		this.#active = true;
 
+		// #stopPlaying clears the keep-alive timer; a resumed session must
+		// restart it or long sessions silently lose the re-assert.
+		this.#startKeepAlive();
+
 		this.#log.info(
 			`Resumed. ${this.#log.color(this.#sessionUptime(), "green")} farmed.`,
 		);
@@ -614,10 +604,11 @@ export class Bot {
 			return;
 		}
 
+		const names = new Map<number, string>();
+		let loaded = false;
+
 		try {
 			const result = await this.#steam.getProductInfo(this.#games, [], true);
-
-			const names = new Map<number, string>();
 
 			for (const [appid, app] of Object.entries(result.apps)) {
 				const name = app.appinfo?.common?.name;
@@ -627,19 +618,16 @@ export class Bot {
 				}
 			}
 
-			this.#resolvedGames = this.#games.map((appid) => ({
-				appid,
-				name: names.get(appid) ?? `Unknown (${appid})`,
-			}));
-
-			this.#gamesLoaded = true;
+			loaded = true;
 		} catch (error) {
 			this.#log.warn("Could not resolve game names.", error);
-			this.#resolvedGames = this.#games.map((appid) => ({
-				appid,
-				name: `Unknown (${appid})`,
-			}));
 		}
+
+		this.#resolvedGames = this.#games.map((appid) => ({
+			appid,
+			name: names.get(appid) ?? `Unknown (${appid})`,
+		}));
+		this.#gamesLoaded = loaded;
 	}
 
 	#safeLogOff(): void {

@@ -7,12 +7,11 @@ const TOKEN_FILE_MODE = 0o600;
 export interface TokenStorage {
 	getToken(key: string): Promise<string | null>;
 	setToken(key: string, token: string): Promise<void>;
-	deleteToken(key: string): Promise<void>;
 }
 
 export class DefaultTokenStorage implements TokenStorage {
 	readonly #directory: string;
-	#ready: Promise<void> | null = null;
+	readonly #ready: Promise<void>;
 
 	constructor(directory: string) {
 		this.#directory = convertRelativePath(directory);
@@ -28,26 +27,16 @@ export class DefaultTokenStorage implements TokenStorage {
 	async getToken(key: string): Promise<string | null> {
 		await this.#ready;
 
-		const path = this.#formatPath(key);
-
 		try {
-			const token = (await Bun.file(path).text()).trim();
+			const token = (await Bun.file(this.#formatPath(key)).text()).trim();
 
 			return token === "" ? null : token;
-		} catch (err) {
-			if (!(err instanceof Error)) {
-				throw err;
-			}
-
-			if (!("code" in err)) {
-				throw err;
-			}
-
-			if (err.code === "ENOENT") {
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
 				return null;
 			}
 
-			throw err;
+			throw error;
 		}
 	}
 
@@ -55,11 +44,5 @@ export class DefaultTokenStorage implements TokenStorage {
 		await this.#ready;
 
 		await Bun.write(this.#formatPath(key), token, { mode: TOKEN_FILE_MODE });
-	}
-
-	async deleteToken(key: string): Promise<void> {
-		await this.#ready;
-
-		await fs.unlink(this.#formatPath(key));
 	}
 }
